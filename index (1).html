@@ -1,0 +1,750 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minijuego del Gato Saltarín</title>
+    <style>
+        body {
+            background-color: #e6e6fa; /* Lavanda suave */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden; /* Evitar barras de desplazamiento */
+        }
+        canvas {
+            border: 2px solid #b0c4de;
+            image-rendering: pixelated;
+            background-color: #fff0f5; /* Rosa claro pastel */
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+            width: 90vmin;
+            height: 45vmin; /* Mantener proporción 2:1 */
+            max-width: 800px;
+            max-height: 400px;
+            min-width: 320px;
+            min-height: 160px;
+            touch-action: none; /* Evitar zoom en dispositivos móviles */
+        }
+        #startScreen, #gameOver, #gameWon, #aboutScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #f8f8ff;
+            padding: 2vmin;
+            border: 3px solid #dda0dd; /* Púrpura pastel */
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.3);
+            width: 60vmin;
+            max-width: 400px;
+            min-width: 280px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        #startScreen {
+            display: block;
+        }
+        #gameOver, #gameWon, #aboutScreen {
+            display: none;
+        }
+        h1 {
+            color: #4b0082;
+            font-size: clamp(16px, 4vmin, 24px);
+            margin: 0 0 2vmin;
+            text-shadow: 1px 1px #dda0dd;
+        }
+        h2 {
+            color: #4b0082;
+            font-size: clamp(14px, 3vmin, 20px);
+            margin: 0 0 1.5vmin;
+            text-shadow: 1px 1px #dda0dd;
+        }
+        p {
+            color: #2f4f4f;
+            font-size: clamp(12px, 2vmin, 16px);
+            margin: 0.5vmin 0;
+        }
+        button {
+            margin: 1vmin 0.5vmin;
+            padding: clamp(8px, 1.5vmin, 12px) clamp(16px, 3vmin, 24px);
+            background-color: #add8e6; /* Azul pastel */
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            font-size: clamp(12px, 2vmin, 16px);
+            color: #4b0082;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+            transition: background-color 0.2s;
+            min-width: 48px; /* Tamaño mínimo para touch */
+            min-height: 48px;
+        }
+        button:hover {
+            background-color: #87ceeb;
+        }
+        #startScreen button:nth-child(1) {
+            background-color: #4682b4; /* Azul pastel más oscuro */
+            animation: blink 1s infinite;
+        }
+        #startScreen button:nth-child(1):hover {
+            background-color: #36648b;
+            animation: none;
+        }
+        @keyframes blink {
+            0%, 100% { background-color: #4682b4; }
+            50% { background-color: #0088b7; }
+        }
+        #pauseButton, #returnButton {
+            display: none;
+        }
+        .button-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 1vmin;
+            gap: 1vmin;
+        }
+        #gameWon img {
+            max-width: 80%;
+            max-height: 40vmin;
+            height: auto;
+            margin: 1vmin auto;
+            border: 2px solid #dda0dd;
+            border-radius: 10px;
+            display: none; /* Oculta hasta que cargue */
+        }
+        /* Media queries para dispositivos pequeños */
+        @media screen and (max-width: 600px) {
+            #startScreen, #gameOver, #gameWon, #aboutScreen {
+                width: 80vmin;
+                min-width: 240px;
+                padding: 3vmin;
+            }
+            button {
+                padding: clamp(6px, 2vmin, 10px) clamp(12px, 4vmin, 20px);
+                font-size: clamp(10px, 2.5vmin, 14px);
+            }
+        }
+        @media screen and (max-width: 400px) {
+            canvas {
+                width: 95vmin;
+                height: 47.5vmin;
+            }
+            #startScreen, #gameOver, #gameWon, #aboutScreen {
+                width: 85vmin;
+                min-width: 200px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="button-container">
+        <button id="pauseButton">Pausa</button>
+        <button id="returnButton" onclick="returnToStart()">Volver al Inicio</button>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="startScreen">
+        <h1>Gato Saltarín</h1>
+        <p>¡Salta los cactus con la barra espaciadora o toca la pantalla!</p>
+        <p>+1 por saltar un cactus, -2 por chocar</p>
+        <p>¡Cuidado con los peces! (-1 por tocarlos)</p>
+        <p>Gana al llegar a 20 puntos</p>
+        <button onclick="startGame()">Jugar</button>
+        <button onclick="showAboutScreen()">Datos Curiosos</button>
+    </div>
+    <div id="gameOver">
+        <h2>¡Oh no!</h2>
+        <button onclick="restartGame()">Reintentar</button>
+    </div>
+    <div id="gameWon">
+        <h2>¡Ganaste!</h2>
+        <img id="randomCatImg" src="" alt="Gato random">
+        <button onclick="restartGame()">Jugar de nuevo</button>
+    </div>
+    <div id="aboutScreen">
+        <h2>Acerca de Pelusa</h2>
+        <p>Su nombre es Pelusa. Es un gato adorable.</p>
+        <p>Su color favorito es el azul y le encanta comer galletas.</p>
+        <button onclick="returnToStart()">Volver</button>
+    </div>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false; // Estilo pixelado
+
+        // Variables del juego
+        let score = 0;
+        let isJumping = false;
+        let jumpHeight = 0;
+        let gravity = 0.8; // Valor base para salto
+        let jumpSpeed = -18; // Valor base para salto
+        let catY = 0; // Se establecerá con scaleFactor
+        let obstacles = []; // Cactus
+        let fish = []; // Peces voladores
+        let gameSpeed = 7; // Velocidad base
+        let frame = 0;
+        let gameOver = false;
+        let won = false;
+        let lastJumpFrame = 0;
+        let nextObstacleFrame = 60; // Intervalo para cactus
+        let nextFishFrame = 100; // Intervalo para peces
+        let isPaused = false;
+        let isCountingDown = false;
+        let countdown = 0;
+        let countdownStartTime = 0;
+        let gameStarted = false;
+        let keyIsDown = false; // Rastrear barra espaciadora o toque
+        let scaleFactor = 1; // Factor de escala
+
+        // Botones
+        const pauseButton = document.getElementById('pauseButton');
+        const returnButton = document.getElementById('returnButton');
+
+        // Función para obtener gato random de TheCatAPI
+        async function fetchRandomCat() {
+            const catImg = document.getElementById('randomCatImg');
+            try {
+                const response = await fetch('https://api.thecatapi.com/v1/images/search');
+                const data = await response.json();
+                if (data && data[0] && data[0].url) {
+                    catImg.src = data[0].url; // URL de la imagen
+                    catImg.style.display = 'block'; // Mostrar la imagen
+                } else {
+                    catImg.style.display = 'none'; // Ocultar si no hay imagen
+                }
+            } catch (error) {
+                console.error('Error cargando gato random:', error);
+                catImg.style.display = 'none'; // Fallback: ocultar si falla
+            }
+        }
+
+        // Ajustar tamaño del canvas
+        function resizeCanvas() {
+            const aspectRatio = 2; // Ancho = 2 * Alto
+            const maxWidth = 800;
+            const maxHeight = 400;
+            const minWidth = 320;
+            const minHeight = 160;
+
+            let newWidth = Math.min(window.innerWidth * 0.9, maxWidth);
+            let newHeight = newWidth / aspectRatio;
+
+            if (newWidth < minWidth) {
+                newWidth = minWidth;
+                newHeight = minHeight;
+            }
+            if (newHeight > window.innerHeight * 0.9) {
+                newHeight = window.innerHeight * 0.9;
+                newWidth = newHeight * aspectRatio;
+            }
+
+            canvas.width = newWidth;
+            canvas.height = newHeight;
+            scaleFactor = canvas.width / 800; // Escala relativa a 800px
+            catY = 330 * scaleFactor; // Ajustar posición inicial del gato
+        }
+
+        // Llamar a resizeCanvas al cargar y al cambiar tamaño
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Botón de pausa
+        pauseButton.addEventListener('click', () => {
+            if (!isCountingDown && !gameOver && !won) {
+                if (isPaused) {
+                    isPaused = false;
+                    isCountingDown = true;
+                    countdown = 3;
+                    countdownStartTime = Date.now();
+                    pauseButton.textContent = 'Preparando...';
+                    pauseButton.disabled = true;
+                } else {
+                    isPaused = true;
+                    pauseButton.textContent = 'Reanudar';
+                }
+            }
+        });
+
+        // Soporte para teclado
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !gameOver && !won && !isPaused && !isCountingDown && gameStarted) {
+                keyIsDown = true;
+                if (!isJumping) {
+                    isJumping = true;
+                    jumpHeight = jumpSpeed * scaleFactor;
+                    lastJumpFrame = frame;
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+                keyIsDown = false;
+            }
+        });
+
+        // Soporte para toque en dispositivos móviles
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (!gameOver && !won && !isPaused && !isCountingDown && gameStarted) {
+                keyIsDown = true;
+                if (!isJumping) {
+                    isJumping = true;
+                    jumpHeight = jumpSpeed * scaleFactor;
+                    lastJumpFrame = frame;
+                }
+            }
+        });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keyIsDown = false;
+        });
+
+        // Mostrar pantalla "Datos Curiosos"
+        function showAboutScreen() {
+            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('aboutScreen').style.display = 'block';
+        }
+
+        // Volver a la pantalla de inicio
+        function returnToStart() {
+            resetGameState();
+            document.getElementById('gameOver').style.display = 'none';
+            document.getElementById('gameWon').style.display = 'none';
+            document.getElementById('aboutScreen').style.display = 'none';
+            document.getElementById('startScreen').style.display = 'block';
+            pauseButton.style.display = 'none';
+            returnButton.style.display = 'none';
+            gameStarted = false;
+        }
+
+        // Dibujar fondo con patrón sutil
+        function drawBackground() {
+            ctx.fillStyle = '#fff0f5';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(173, 216, 230, 0.3)'; // Azul pastel transparente
+            for (let x = 0; x < canvas.width; x += 20 * scaleFactor) {
+                for (let y = 0; y < canvas.height; y += 20 * scaleFactor) {
+                    ctx.fillRect(x, y, 5 * scaleFactor, 5 * scaleFactor);
+                }
+            }
+        }
+
+        // Dibujar el gato (bola con cola y orejas)
+        function drawCat(x, y) {
+            ctx.fillStyle = '#ffb6c1'; // Rosa pastel
+            for (let i = -8; i <= 8; i++) {
+                for (let j = -8; j <= 8; j++) {
+                    if (i * i + j * j <= 64) {
+                        ctx.fillRect(x + i * 2 * scaleFactor, y + j * 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+                    }
+                }
+            }
+            ctx.fillStyle = '#add8e6'; // Azul pastel
+            ctx.fillRect(x - 6 * scaleFactor, y - 12 * scaleFactor, 4 * scaleFactor, 6 * scaleFactor); // Oreja izquierda
+            ctx.fillRect(x + 2 * scaleFactor, y - 12 * scaleFactor, 4 * scaleFactor, 6 * scaleFactor); // Oreja derecha
+            ctx.fillRect(x + 8 * scaleFactor, y, 6 * scaleFactor, 4 * scaleFactor); // Cola
+            ctx.fillStyle = '#4b0082'; // Púrpura oscuro
+            ctx.fillRect(x - 4 * scaleFactor, y - 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor); // Ojo izquierdo
+            ctx.fillRect(x + 2 * scaleFactor, y - 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor); // Ojo derecho
+            ctx.fillStyle = '#ff69b4'; // Rosa fuerte
+            ctx.fillRect(x - 1 * scaleFactor, y + 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor); // Nariz
+        }
+
+        // Dibujar cactus (redondeado, más bajo, estilo barril)
+        function drawObstacle(x, y) {
+            ctx.fillStyle = '#98fb98'; // Verde pastel
+            // Cuerpo principal (forma redondeada, más bajo)
+            for (let i = -10; i <= 10; i++) {
+                for (let j = -15; j <= 15; j++) {
+                    if (i * i * 0.8 + j * j * 0.5 <= 100) {
+                        ctx.fillRect(x + i * 2 * scaleFactor, y - 30 * scaleFactor + j * 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+                    }
+                }
+            }
+            // Detalles laterales (costillas del cactus)
+            ctx.fillStyle = '#8bc34a'; // Verde ligeramente más oscuro
+            for (let j = -12; j <= 12; j += 4) {
+                ctx.fillRect(x - 12 * scaleFactor, y - 30 * scaleFactor + j * 2 * scaleFactor, 2 * scaleFactor, 4 * scaleFactor);
+                ctx.fillRect(x + 12 * scaleFactor, y - 30 * scaleFactor + j * 2 * scaleFactor, 2 * scaleFactor, 4 * scaleFactor);
+            }
+            // Base
+            ctx.fillStyle = '#98fb98';
+            ctx.fillRect(x - 15 * scaleFactor, y - 10 * scaleFactor, 30 * scaleFactor, 10 * scaleFactor); // Base ancha
+            ctx.fillRect(x - 12 * scaleFactor, y - 15 * scaleFactor, 24 * scaleFactor, 5 * scaleFactor); // Detalle base
+            // Espinas
+            ctx.fillStyle = '#90ee90'; // Verde claro
+            ctx.fillRect(x - 8 * scaleFactor, y - 40 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor); // Espinas superiores
+            ctx.fillRect(x + 8 * scaleFactor, y - 40 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x - 10 * scaleFactor, y - 30 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor); // Espinas laterales
+            ctx.fillRect(x + 10 * scaleFactor, y - 30 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x - 12 * scaleFactor, y - 20 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x + 12 * scaleFactor, y - 20 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x - 10 * scaleFactor, y - 10 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x + 10 * scaleFactor, y - 10 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x - 8 * scaleFactor, y, 2 * scaleFactor, 2 * scaleFactor); // Espinas inferiores
+            ctx.fillRect(x + 8 * scaleFactor, y, 2 * scaleFactor, 2 * scaleFactor);
+        }
+
+        // Dibujar pez volador con cola triangular
+        function drawFish(x, y) {
+            ctx.fillStyle = '#87cefa'; // Azul claro pastel
+            // Cuerpo ovalado
+            for (let i = -8; i <= 8; i++) {
+                for (let j = -4; j <= 4; j++) {
+                    if (i * i * 0.5 + j * j <= 32) {
+                        ctx.fillRect(x + i * 2 * scaleFactor, y + j * 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+                    }
+                }
+            }
+            // Cola triangular
+            ctx.fillStyle = '#6495ed'; // Azul más oscuro
+            ctx.fillRect(x + 8 * scaleFactor, y - 6 * scaleFactor, 4 * scaleFactor, 2 * scaleFactor); // Parte superior
+            ctx.fillRect(x + 8 * scaleFactor, y + 4 * scaleFactor, 4 * scaleFactor, 2 * scaleFactor); // Parte inferior
+            ctx.fillRect(x + 10 * scaleFactor, y - 4 * scaleFactor, 4 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x + 10 * scaleFactor, y + 2 * scaleFactor, 4 * scaleFactor, 2 * scaleFactor);
+            ctx.fillRect(x + 12 * scaleFactor, y - 2 * scaleFactor, 4 * scaleFactor, 2 * scaleFactor); // Punta
+            ctx.fillRect(x + 12 * scaleFactor, y, 4 * scaleFactor, 2 * scaleFactor); // Punta
+            // Ojo
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(x - 4 * scaleFactor, y - 2 * scaleFactor, 2 * scaleFactor, 2 * scaleFactor);
+        }
+
+        // Dibujar suelo
+        function drawGround() {
+            ctx.fillStyle = '#ffdab9'; // Naranja pastel
+            ctx.fillRect(0, 340 * scaleFactor, canvas.width, 60 * scaleFactor);
+            ctx.fillStyle = '#deb887';
+            for (let x = 0; x < canvas.width; x += 40 * scaleFactor) {
+                ctx.fillRect(x, 340 * scaleFactor, 20 * scaleFactor, 5 * scaleFactor);
+            }
+        }
+
+        // Dibujar puntuación
+        function drawScore() {
+            ctx.fillStyle = '#4b0082'; // Púrpura pastel
+            ctx.font = `${clamp(12, 3 * scaleFactor, 18)}px Courier New`;
+            ctx.fillText('Puntos: ' + score, 20 * scaleFactor, 40 * scaleFactor);
+        }
+
+        // Dibujar texto de pausa
+        function drawPaused() {
+            ctx.fillStyle = '#4b0082';
+            ctx.font = `${clamp(20, 5 * scaleFactor, 30)}px Courier New`;
+            ctx.fillText('Pausado', canvas.width / 2 - 100 * scaleFactor, canvas.height / 2);
+        }
+
+        // Dibujar cuenta regresiva
+        function drawCountdown() {
+            ctx.fillStyle = '#4b0082';
+            ctx.font = `${clamp(30, 7.5 * scaleFactor, 45)}px Courier New`;
+            ctx.fillText(countdown, canvas.width / 2 - 20 * scaleFactor, canvas.height / 2);
+        }
+
+        // Dibujar pantalla de inicio en el canvas
+        function drawStartScreen() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            drawGround();
+            drawCat(40 * scaleFactor, 330 * scaleFactor);
+            ctx.fillStyle = '#4b0082';
+            ctx.font = `${clamp(20, 5 * scaleFactor, 30)}px Courier New`;
+            ctx.fillText('Gato Saltarín', canvas.width / 2 - 140 * scaleFactor, canvas.height / 2 - 50 * scaleFactor);
+            ctx.font = `${clamp(10, 2.5 * scaleFactor, 15)}px Courier New`;
+            ctx.fillText('Presiona Jugar para comenzar', canvas.width / 2 - 150 * scaleFactor, canvas.height / 2 + 20 * scaleFactor);
+        }
+
+        // Generar cactus con intervalo aleatorio
+        function generateObstacle() {
+            if (frame >= nextObstacleFrame && !gameOver && !won) {
+                obstacles.push({ x: canvas.width, y: 330 * scaleFactor, passed: false });
+                nextObstacleFrame = frame + Math.floor(Math.random() * 60) + 40;
+                // Asegurar que el próximo cactus no coincida con un pez
+                if (Math.abs(nextObstacleFrame - nextFishFrame) < 40) {
+                    nextObstacleFrame += 40;
+                }
+            }
+        }
+
+        // Generar pez volador (uno a la vez, menos frecuente)
+        function generateFish() {
+            if (frame >= nextFishFrame && !gameOver && !won && fish.length === 0) {
+                fish.push({ x: canvas.width, y: 200 * scaleFactor });
+                nextFishFrame = frame + Math.floor(Math.random() * 50) + 100;
+                // Asegurar que el próximo pez no coincida con un cactus
+                if (Math.abs(nextFishFrame - nextObstacleFrame) < 40) {
+                    nextFishFrame += 40;
+                }
+            }
+        }
+
+        // Actualizar cactus
+        function updateObstacles() {
+            const scaledGameSpeed = gameSpeed * scaleFactor;
+            for (let i = 0; i < obstacles.length; i++) {
+                obstacles[i].x -= scaledGameSpeed;
+                if (obstacles[i].x < -40 * scaleFactor) {
+                    if (!obstacles[i].passed) {
+                        score -= 2;
+                        if (score <= 0) {
+                            score = 0;
+                            gameOver = true;
+                        }
+                    }
+                    obstacles.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        // Actualizar peces
+        function updateFish() {
+            const scaledGameSpeed = gameSpeed * scaleFactor;
+            for (let i = 0; i < fish.length; i++) {
+                fish[i].x -= scaledGameSpeed;
+                if (fish[i].x < -20 * scaleFactor) {
+                    fish.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        // Detectar colisiones con cactus
+        function checkCollisions() {
+            for (let obs of obstacles) {
+                if (obs.x > 20 * scaleFactor && obs.x < 60 * scaleFactor && catY + 16 * scaleFactor > obs.y - 30 * scaleFactor) {
+                    score -= 2;
+                    if (score <= 0) {
+                        score = 0;
+                        gameOver = true;
+                    }
+                    obstacles.splice(obstacles.indexOf(obs), 1);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Detectar colisiones con peces
+        function checkFishCollisions() {
+            for (let f of fish) {
+                if (f.x > 20 * scaleFactor && f.x < 60 * scaleFactor && catY < f.y + 10 * scaleFactor && catY > f.y - 10 * scaleFactor) {
+                    score -= 1;
+                    if (score <= 0) {
+                        score = 0;
+                        gameOver = true;
+                    }
+                    fish.splice(fish.indexOf(f), 1);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Detectar saltos exitosos
+        function checkSuccessfulJump() {
+            for (let obs of obstacles) {
+                if (obs.x < 20 * scaleFactor && !obs.passed && isJumping && frame - lastJumpFrame < 50) {
+                    score += 1;
+                    obs.passed = true;
+                }
+            }
+        }
+
+        // Iniciar juego
+        function startGame() {
+            resetGameState();
+            gameStarted = true;
+            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('aboutScreen').style.display = 'none';
+            document.getElementById('pauseButton').style.display = 'inline-block';
+            document.getElementById('returnButton').style.display = 'inline-block';
+            pauseButton.disabled = false;
+            returnButton.disabled = false;
+            gameLoop();
+        }
+
+        // Reiniciar juego (para game over o win)
+        function restartGame() {
+            resetGameState();
+            document.getElementById('gameOver').style.display = 'none';
+            document.getElementById('gameWon').style.display = 'none';
+            document.getElementById('aboutScreen').style.display = 'none';
+            pauseButton.disabled = false;
+            returnButton.disabled = false;
+            pauseButton.textContent = 'Pausa';
+            document.getElementById('pauseButton').style.display = 'inline-block';
+            document.getElementById('returnButton').style.display = 'inline-block';
+            gameLoop();
+        }
+
+        // Función para resetear el estado del juego
+        function resetGameState() {
+            score = 0;
+            isJumping = false;
+            jumpHeight = 0;
+            catY = 330 * scaleFactor;
+            obstacles = [];
+            fish = [];
+            frame = 0;
+            gameOver = false;
+            won = false;
+            nextObstacleFrame = 60;
+            nextFishFrame = 100;
+            isPaused = false;
+            isCountingDown = false;
+            gameSpeed = 7;
+            keyIsDown = false;
+            document.getElementById('randomCatImg').style.display = 'none'; // Resetear imagen
+        }
+
+        // Bucle del juego
+        function gameLoop() {
+            if (!gameStarted) {
+                drawStartScreen();
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            // Asegurar velocidad consistente
+            gameSpeed = 7;
+
+            if (gameOver || won) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawBackground();
+                drawGround();
+                drawCat(40 * scaleFactor, catY);
+                for (let obs of obstacles) {
+                    drawObstacle(obs.x, obs.y);
+                }
+                for (let f of fish) {
+                    drawFish(f.x, f.y);
+                }
+                drawScore();
+                document.getElementById(won ? 'gameWon' : 'gameOver').style.display = 'block';
+                pauseButton.disabled = true; // Deshabilitar solo el botón de pausa
+                returnButton.style.display = 'inline-block';
+                if (won) fetchRandomCat(); // Obtener gato random al ganar
+                return;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            drawGround();
+            drawCat(40 * scaleFactor, catY);
+            for (let obs of obstacles) {
+                drawObstacle(obs.x, obs.y);
+            }
+            for (let f of fish) {
+                drawFish(f.x, f.y);
+            }
+            drawScore();
+
+            if (isPaused) {
+                drawPaused();
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            if (isCountingDown) {
+                const elapsed = (Date.now() - countdownStartTime) / 1000;
+                countdown = Math.max(0, Math.ceil(3 - elapsed));
+                drawCountdown();
+                if (countdown === 0) {
+                    isCountingDown = false;
+                    pauseButton.textContent = 'Pausa';
+                    pauseButton.disabled = false;
+                }
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            generateObstacle();
+            generateFish();
+            updateObstacles();
+            updateFish();
+
+            // Física del salto
+            if (isJumping) {
+                catY += jumpHeight;
+                jumpHeight += gravity * scaleFactor;
+                if (catY >= 330 * scaleFactor) {
+                    catY = 330 * scaleFactor;
+                    isJumping = false;
+                    // Si la barra espaciadora o toque sigue activo, iniciar nuevo salto
+                    if (keyIsDown && !gameOver && !won && !isPaused && !isCountingDown && gameStarted) {
+                        isJumping = true;
+                        jumpHeight = jumpSpeed * scaleFactor;
+                        lastJumpFrame = frame;
+                    }
+                }
+            }
+
+            checkSuccessfulJump();
+            checkCollisions();
+            checkFishCollisions();
+
+            if (score >= 20) {
+                won = true;
+            }
+
+            frame++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Función clamp para navegadores que no la soportan
+        function clamp(min, val, max) {
+            return Math.min(Math.max(val, min), max);
+        }
+
+        // Iniciar con pantalla de inicio
+        drawStartScreen();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
